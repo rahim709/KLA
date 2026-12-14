@@ -7,6 +7,10 @@
 #include "rapidjson/filereadstream.h"
 #include "rapidjson/filewritestream.h" 
 #include "rapidjson/prettywriter.h"
+#include <vector>
+#include <cmath>
+#include <set>
+#include <utility>
 
 using namespace std;
 using namespace rapidjson;
@@ -18,46 +22,51 @@ struct ShapeData
     vector<vector<double>> areas;
 };
 
-//finding all the polygons center's
-auto findPolygon(vector<ShapeData>& allData)
+
+auto findPolygon(vector<ShapeData> &allData)
 {
     int n = allData.size();
-    vector<vector<vector<double>>> hexagons(n);
+    vector<vector<vector<double>>> hexagons(n + 1);
 
-    for(auto p : allData)
+    for (const auto &p : allData)
     {
         int id = p.id;
         double a = p.sides;
+        double horiz_spacing = 1.5 * a;
+        double vert_spacing = sqrt(3.0) * a;
 
-        for(auto &v : p.areas)
+        set<pair<int, int>> visited_cells;
+
+        for (const auto &v : p.areas)
         {
             double x = v[0], y = v[1];
-            
-            double w = x + v[2], h = y + v[3];
+            double right = x + v[2];
+            double bottom = y + v[3];
 
-            double pcx = x + a/2.0;
-            double pcy = y + (sqrt(3)*a)/2.0;
             
-            int count = 0;
-            while(pcx + (a*sqrt(3)) / 2.0 < w)
+            int start_col = floor((x - a) / horiz_spacing);
+            int end_col = ceil((right + a) / horiz_spacing);
+
+            for (int col = start_col; col <= end_col; ++col)
             {
-                count++;
+                double pcx = col * horiz_spacing;
 
-                while (pcy + (a*sqrt(3)) / 2.0 < h)
+                double y_offset = (abs(col) % 2 == 1) ? (vert_spacing / 2.0) : 0.0;
+
+                int start_row = floor((y - y_offset - vert_spacing / 2.0) / vert_spacing);
+                int end_row = ceil((bottom - y_offset + vert_spacing / 2.0) / vert_spacing);
+
+                for (int row = start_row; row <= end_row; ++row)
                 {
-                    pcy = pcy + sqrt(3)*a;
-                    hexagons[id].push_back({pcx, pcy});
+                    if (visited_cells.insert({col, row}).second)
+                    {
+                        double pcy = row * vert_spacing + y_offset;
+                        hexagons[id].push_back({pcx, pcy});
+                    }
                 }
-
-                pcx = pcx + sqrt(3)*a;
-                
-                if(count%2 == 1) pcy = 0;
-                else pcy = (sqrt(3)*a)/2.0;
             }
-            
         }
     }
-
     return hexagons;
 }
 
@@ -68,14 +77,18 @@ void saveHexagonsToJson(const vector<vector<vector<double>>> &hexagons, const st
     doc.SetArray();
     Document::AllocatorType &allocator = doc.GetAllocator();
 
+    int flag = 1;
     for (const auto &hex : hexagons)
     {
+        if (flag)
+        {
+            flag = 0;
+            continue;
+        }
         Value hexArray(kArrayType);
-
         for (const auto &point : hex)
         {
             Value pointArray(kArrayType);
-
             for (double coord : point)
             {
                 pointArray.PushBack(coord, allocator);
@@ -94,11 +107,13 @@ void saveHexagonsToJson(const vector<vector<vector<double>>> &hexagons, const st
 
     char writeBuffer[65536];
     FileWriteStream os(fp, writeBuffer, sizeof(writeBuffer));
+    PrettyWriter<FileWriteStream> writer(os);
 
-    PrettyWriter<FileWriteStream> writer(os); 
+    writer.SetMaxDecimalPlaces(6);
+
     doc.Accept(writer);
-
     fclose(fp);
+
     cout << "Successfully saved to " << filename << endl;
 }
 
@@ -170,25 +185,9 @@ int main()
         }
     }
 
-    // for (const auto &data : allData)
-    // {
-    //     cout << "ID: " << data.id << " | Sides: " << data.sides << "\n";
-    //     cout << "Areas: ";
-    //     for (const auto &row : data.areas)
-    //     {
-    //         cout << "[ ";
-    //         for (double val : row)
-    //         {
-    //             cout << val << " ";
-    //         }
-    //         cout << "] ";
-    //     }
-    //     cout << "\n-------------------\n";
-    // }
-
     auto hexagons = findPolygon(allData);
 
-    // saveHexagonsToJson(hexagons, "hexagons.json");
+    saveHexagonsToJson(hexagons, "hexagons.json");
 
     return 0;
 }
